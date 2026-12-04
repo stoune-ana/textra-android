@@ -1,0 +1,68 @@
+name: Construire TEXTRA (APK)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: textra-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Données de lecture de l'arabe et du français (Tesseract)
+        run: |
+          mkdir -p app/src/main/assets/tessdata
+          cd app/src/main/assets/tessdata
+          curl -fL --retry 5 -o ara.traineddata https://github.com/tesseract-ocr/tessdata_best/raw/main/ara.traineddata
+          curl -fL --retry 5 -o fra.traineddata https://github.com/tesseract-ocr/tessdata_best/raw/main/fra.traineddata
+          curl -fL --retry 5 -o eng.traineddata https://github.com/tesseract-ocr/tessdata_fast/raw/main/eng.traineddata
+          ls -lh
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Tests
+        run: gradle --no-daemon testReleaseUnitTest
+
+      - name: Compiler l'APK
+        run: gradle --no-daemon --stacktrace assembleRelease
+
+      - name: Préparer le fichier
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk TEXTRA.apk
+          ls -lh TEXTRA.apk
+          for f in ara fra eng; do
+            unzip -l TEXTRA.apk | grep -q "assets/tessdata/$f.traineddata" || { echo "ERREUR : $f absent de l'APK"; exit 1; }
+          done
+          echo "Permissions demandées :"
+          $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | sort -V | tail -1)/aapt dump permissions TEXTRA.apk || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TEXTRA-APK
+          path: TEXTRA.apk
+          compression-level: 0
+
+      - name: Publier
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete textra-latest -y --cleanup-tag || true
+          gh release create textra-latest TEXTRA.apk --title "TEXTRA 1.0.${{ github.run_number }}" \
+            --notes "Extraction de texte hors ligne (photos, captures, PDF). Installer TEXTRA.apk sur le téléphone." --latest
