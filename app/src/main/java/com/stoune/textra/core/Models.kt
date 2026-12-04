@@ -24,6 +24,8 @@ data class OcrResult(
     val lines: List<OcrLine>,
     val words: List<OcrWord>,
     val engine: String,
+    /** Part des lignes lues avec assurance (1 = tout est sûr). */
+    val quality: Float = 1f,
 ) {
     /** Texte complet : les lignes, avec une ligne vide entre deux blocs. */
     val text: String by lazy {

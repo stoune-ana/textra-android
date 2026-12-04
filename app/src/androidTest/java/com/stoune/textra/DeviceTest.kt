@@ -30,10 +30,10 @@ class DeviceTest {
     private val ctx = InstrumentationRegistry.getInstrumentation().targetContext
 
     /** Fabrique une image avec du texte et la donne à l'appli comme le ferait la galerie (content://). */
-    private fun imageUri(lines: List<String>, name: String): Uri {
+    private fun imageUri(lines: List<String>, name: String, bg: Int = Color.WHITE, fg: Int = Color.BLACK, size: Float = 90f): Uri {
         val bmp = Bitmap.createBitmap(1400, 220 + 150 * lines.size, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp); c.drawColor(Color.WHITE)
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; textSize = 90f; typeface = Typeface.DEFAULT_BOLD }
+        val c = Canvas(bmp); c.drawColor(bg)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fg; textSize = size; typeface = Typeface.DEFAULT_BOLD }
         lines.forEachIndexed { i, t -> c.drawText(t, 80f, 200f + 150f * i, p) }
         val dir = File(ctx.cacheDir, "camera").apply { mkdirs() }
         val f = File(dir, name)
@@ -65,6 +65,32 @@ class DeviceTest {
         val bmp = ImageLoader.loadImage(ctx, imageUri(listOf("مرحبا بكم"), "auto.jpg"))
         val r = Ocr(ctx).recognize(bmp, Lang.AUTO)
         assertTrue("Texte lu : ${r.text}", Detect.hasArabic(r.text))
+    }
+
+    /** Le cas signalé : un vrai paragraphe arabe en mode Auto (le moteur latin y voyait du charabia). */
+    @Test fun autoModeReadsLongArabicText() = runBlocking {
+        val bmp = ImageLoader.loadImage(ctx, imageUri(listOf(
+            "اللهم اجعل هذا اليوم مباركا",
+            "وارزقنا الصحة والعافية",
+            "جمعة مباركة على الجميع",
+        ), "auto-long.jpg", size = 70f))
+        val r = Ocr(ctx).recognize(bmp, Lang.AUTO)
+        assertTrue("Texte lu : ${r.text}", Detect.arabicRatio(r.text) > 0.6f)
+    }
+
+    /** Texte clair sur fond vert foncé (comme les cartes de vœux). */
+    @Test fun arabicLightTextOnDarkBackground() = runBlocking {
+        val bmp = ImageLoader.loadImage(ctx, imageUri(listOf("والكتب الستة والأربعين"), "dark.jpg",
+            bg = Color.rgb(20, 70, 50), fg = Color.rgb(235, 235, 220), size = 70f))
+        val r = Ocr(ctx).recognize(bmp, Lang.AUTO)
+        assertTrue("Texte lu : ${r.text}", Detect.arabicRatio(r.text) > 0.6f)
+    }
+
+    /** Une image en français doit rester en français en mode Auto. */
+    @Test fun autoModeKeepsFrench() = runBlocking {
+        val bmp = ImageLoader.loadImage(ctx, imageUri(listOf("Bonjour tout le monde", "Rendez-vous demain matin"), "auto-fr.jpg"))
+        val r = Ocr(ctx).recognize(bmp, Lang.AUTO)
+        assertTrue("Texte lu : ${r.text}", r.text.contains("Bonjour") && r.text.contains("demain"))
     }
 
     @Test fun exportsAreValid() {

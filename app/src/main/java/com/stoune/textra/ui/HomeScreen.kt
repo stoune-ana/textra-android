@@ -42,6 +42,7 @@ fun HomeScreen(
     onFile: () -> Unit,
 ) {
     val recent = state.items.take(6)
+    var confirmClear by remember { mutableStateOf(false) }
     LazyColumn(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
         contentPadding = WindowInsets.systemBars.asPaddingValues().let {
@@ -105,6 +106,8 @@ fun HomeScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Récents", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground,
                     modifier = Modifier.weight(1f))
+                if (state.items.isNotEmpty())
+                    TextButton(onClick = { confirmClear = true }) { Text("Tout effacer") }
                 if (state.items.size > recent.size)
                     TextButton(onClick = { state.screen = Screen.HISTORY }) { Text("Tout voir (${state.items.size})") }
             }
@@ -119,9 +122,19 @@ fun HomeScreen(
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        items(recent, key = { it.id }) { HistoryRow(state, it) }
+        items(recent, key = { it.id }) { HistoryRow(state, it) { state.deleteHistory(it.id) } }
     }
+    if (confirmClear) ClearDialog(onConfirm = { state.clearHistory(); confirmClear = false }, onDismiss = { confirmClear = false })
 }
+
+@Composable
+fun ClearDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) = AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Effacer tous les récents ?") },
+    text = { Text("Les images et textes enregistrés dans TEXTRA seront supprimés. Vos fichiers d'origine ne sont pas touchés.") },
+    confirmButton = { TextButton(onClick = onConfirm) { Text("Effacer") } },
+    dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } },
+)
 
 @Composable
 fun LangSelector(current: Lang, onPick: (Lang) -> Unit) {
@@ -223,11 +236,5 @@ fun HistoryScreen(state: AppState) {
             items(state.items, key = { it.id }) { HistoryRow(state, it) { state.deleteHistory(it.id) } }
         }
     }
-    if (confirm) AlertDialog(
-        onDismissRequest = { confirm = false },
-        title = { Text("Effacer l'historique ?") },
-        text = { Text("Les images et textes enregistrés dans TEXTRA seront supprimés. Vos fichiers d'origine ne sont pas touchés.") },
-        confirmButton = { TextButton(onClick = { state.clearHistory(); confirm = false }) { Text("Effacer") } },
-        dismissButton = { TextButton(onClick = { confirm = false }) { Text("Annuler") } },
-    )
+    if (confirm) ClearDialog(onConfirm = { state.clearHistory(); confirm = false }, onDismiss = { confirm = false })
 }

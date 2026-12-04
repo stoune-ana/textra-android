@@ -55,6 +55,19 @@ class CoreTest {
         assertFalse(Detect.isRtl("Bonjour le Maroc"))
         assertTrue(Detect.hasArabic("Prix : ٢٠ درهم"))
     }
+    @Test fun auto_checksArabicWhenLatinIsUnsure() {
+        assertTrue(Detect.needsArabicCheck(listOf("a", "b"), 1f))                          // presque rien
+        assertTrue(Detect.needsArabicCheck(listOf("lal", "ylg", "Jl", "aJl"), 0.3f))         // charabia peu sûr
+        assertFalse(Detect.needsArabicCheck(listOf("Bonjour", "tout", "le", "monde"), 0.95f))
+    }
+    @Test fun auto_prefersArabicOnlyIfReallyArabic() {
+        assertTrue(Detect.preferArabic("lal ylg Jl aJl", "مرحبا بكم في المغرب"))
+        assertFalse(Detect.preferArabic("Bonjour le monde", "Bonjour le monde"))
+        assertFalse(Detect.preferArabic("Bonjour le monde entier", "Bonjour le monde entier ب"))
+        assertTrue(Detect.preferArabic("", "abc"))
+        assertEquals(1f, Detect.arabicRatio("سلام"), 0.001f)
+        assertEquals(0f, Detect.arabicRatio("123"), 0.001f)
+    }
     @Test fun wordCount() {
         assertEquals(3, Detect.wordCount("  un  deux\ntrois "))
         assertEquals(0, Detect.wordCount("   "))

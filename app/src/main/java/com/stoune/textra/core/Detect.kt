@@ -36,5 +36,28 @@ object Detect {
 
     fun hasArabic(text: String) = text.any { it in '؀'..'ۿ' || it in 'ݐ'..'ݿ' }
 
+    /** Part des lettres qui sont arabes (0 à 1). */
+    fun arabicRatio(text: String): Float {
+        val letters = text.count { it.isLetter() }
+        if (letters == 0) return 0f
+        return text.count { it.isLetter() && isArabicChar(it) }.toFloat() / letters
+    }
+    private fun isArabicChar(c: Char) = c in '\u0600'..'\u06FF' || c in '\u0750'..'\u077F' || c in '\uFB50'..'\uFDFF' || c in '\uFE70'..'\uFEFF'
+
+    /** Mode Auto : faut-il vérifier s'il y a de l'arabe ? */
+    fun needsArabicCheck(words: List<String>, quality: Float): Boolean {
+        if (words.size < 3) return true
+        val tiny = words.count { it.length <= 1 }
+        if (words.size >= 8 && tiny * 2 > words.size) return true
+        return quality < 0.8f
+    }
+
+    /** Mode Auto : garde le résultat arabe s'il contient vraiment de l'arabe. */
+    fun preferArabic(latinText: String, arabicText: String): Boolean {
+        val arabicLetters = arabicText.count { it.isLetter() && isArabicChar(it) }
+        if (arabicLetters >= 4 && arabicRatio(arabicText) >= 0.25f) return true
+        return latinText.isBlank() && arabicText.isNotBlank()
+    }
+
     fun wordCount(text: String) = text.split(Regex("\\s+")).count { it.isNotBlank() }
 }

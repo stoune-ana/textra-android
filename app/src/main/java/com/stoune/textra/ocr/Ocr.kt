@@ -2,6 +2,10 @@ package com.stoune.textra.ocr
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint
 import android.graphics.Rect
 import com.googlecode.tesseract.android.TessBaseAPI
 import com.google.mlkit.vision.common.InputImage
@@ -38,28 +42,26 @@ class Ocr(private val ctx: Context) {
         Lang.ARABIC -> tesseract(bmp, "ara+fra+eng")
         Lang.AUTO -> {
             val r = latin(bmp)
-            // Le modèle latin ne lit pas l'arabe : s'il ne trouve presque rien, on essaie Tesseract
-            if (Detect.wordCount(r.text) < 3 || looksGarbled(r)) {
+            // Le modèle latin ne sait pas lire l'arabe : il invente des lettres latines, avec peu d'assurance.
+            // Dans ce cas on relit avec le moteur arabe et on garde celui qui a trouvé de l'arabe.
+            if (Detect.needsArabicCheck(r.words.map { it.text }, r.quality)) {
                 val t = runCatching { tesseract(bmp, "ara+fra+eng") }.getOrNull()
-                if (t != null && t.text.length > r.text.length) t else r
+                if (t != null && Detect.preferArabic(r.text, t.text)) t else r
             } else r
         }
-    }
-
-    /** Beaucoup de « mots » d'une seule lettre = souvent de l'arabe mal lu par le modèle latin. */
-    private fun looksGarbled(r: OcrResult): Boolean {
-        if (r.words.size < 8) return false
-        val tiny = r.words.count { it.text.length <= 1 }
-        return tiny * 2 > r.words.size
     }
 
     private suspend fun latin(bmp: Bitmap): OcrResult {
         val text = mlkit.process(InputImage.fromBitmap(bmp, 0)).await()
         val lines = ArrayList<OcrLine>()
         val words = ArrayList<OcrWord>()
+        var sure = 0
+        var total = 0
         text.textBlocks.forEachIndexed { bi, block ->
             for (line in block.lines) {
                 val lb = line.boundingBox ?: continue
+                total++
+                if (line.confidence >= 0.6f) sure++
                 val li = lines.size
                 lines += OcrLine(li, line.text, lb.toBox(), bi)
                 for (el in line.elements) {
@@ -68,7 +70,7 @@ class Ocr(private val ctx: Context) {
                 }
             }
         }
-        return OcrResult(bmp.width, bmp.height, lines, words, "ML Kit")
+        return OcrResult(bmp.width, bmp.height, lines, words, "ML Kit", if (total == 0) 0f else sure.toFloat() / total)
     }
 
     private suspend fun tesseract(src: Bitmap, langs: String): OcrResult = withContext(Dispatchers.Default) {
@@ -77,7 +79,7 @@ class Ocr(private val ctx: Context) {
             // Tesseract est plus lent : on limite la taille, puis on remet les cadres à l'échelle
             val side = max(src.width, src.height)
             val s = if (side > 2200) 2200f / side else 1f
-            val bmp = if (s < 1f) Bitmap.createScaledBitmap(src, (src.width * s).toInt(), (src.height * s).toInt(), true) else src
+            val bmp = prepare(src, s)
             api.setImage(bmp)
             api.getUTF8Text()
             val back = 1f / s
@@ -120,9 +122,39 @@ class Ocr(private val ctx: Context) {
                 it.delete()
             }
             api.clear()
-            if (bmp !== src) bmp.recycle()
+            bmp.recycle()
             OcrResult(src.width, src.height, lines, words, "Tesseract")
         }
+    }
+
+    /**
+     * Prépare l'image pour Tesseract : niveaux de gris, contraste renforcé,
+     * et inversion si le texte est clair sur fond sombre (cartes, fonds verts…).
+     */
+    private fun prepare(src: Bitmap, s: Float): Bitmap {
+        val w = (src.width * s).toInt().coerceAtLeast(1)
+        val h = (src.height * s).toInt().coerceAtLeast(1)
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val gray = ColorMatrix().apply { setSaturation(0f) }
+        Canvas(out).drawBitmap(src, null, Rect(0, 0, w, h), Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = ColorMatrixColorFilter(gray) })
+        // Luminosité moyenne (échantillonnée)
+        var sum = 0L; var n = 0
+        val step = maxOf(1, minOf(w, h) / 60)
+        for (y in 0 until h step step) for (x in 0 until w step step) { sum += out.getPixel(x, y) and 0xFF; n++ }
+        val dark = n > 0 && sum / n < 110
+        val k = 1.35f
+        val t = if (dark) 255f * k - (255f * k - 255f) / 2f else -(255f * k - 255f) / 2f
+        val a = if (dark) -k else k
+        val m = ColorMatrix(floatArrayOf(
+            a, 0f, 0f, 0f, t,
+            0f, a, 0f, 0f, t,
+            0f, 0f, a, 0f, t,
+            0f, 0f, 0f, 1f, 0f,
+        ))
+        val res = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        Canvas(res).drawBitmap(out, 0f, 0f, Paint().apply { colorFilter = ColorMatrixColorFilter(m) })
+        out.recycle()
+        return res
     }
 
     private fun nearestLine(lines: List<OcrLine>, b: Box): Int =
