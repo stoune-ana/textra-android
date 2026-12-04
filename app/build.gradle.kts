@@ -16,7 +16,7 @@ android {
         targetSdk = 35
         versionCode = run
         versionName = "1.0.$run"
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
@@ -30,6 +30,8 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            // APK pour téléphones/tablettes (ARM) ; la version de test garde aussi x86 pour l'émulateur
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
             signingConfig = signingConfigs.getByName("textra")
         }
         debug { signingConfig = signingConfigs.getByName("textra") }
@@ -62,4 +64,6 @@ dependencies {
     implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
 
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
 }

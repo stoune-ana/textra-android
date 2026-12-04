@@ -24,8 +24,9 @@ object ImageLoader {
     fun loadImage(ctx: Context, uri: Uri): Bitmap {
         val cr = ctx.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-            ?: error("Fichier introuvable")
+        // Attention : en mode « dimensions seulement », decodeStream renvoie toujours null
+        val opened = cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds); true } ?: false
+        if (!opened) error("Fichier introuvable")
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) error("Ce fichier n'est pas une image lisible")
         var sample = 1
         while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MAX_SIDE) sample *= 2
